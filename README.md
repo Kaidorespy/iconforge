@@ -11,11 +11,13 @@ Drag an image, get an ICO. That's it.
 - **Drag and drop** - Drop images onto the window
 - **Batch convert** - Drop multiple files at once
 - **Multi-size ICO** - Creates icons with all standard sizes (256, 128, 64, 48, 32, 16)
+- **Explorer-compatible frames** - Choose BMP (default), compact PNG, or mixed frames
 - **Size selection** - Choose which sizes to include
 - **Resize modes** - Fit (pad transparent), Crop (center cut), or Squish (stretch)
 - **Format support** - PNG, JPG, BMP, GIF, WebP, TIFF, TGA, and more
 - **Output folder** - Save to source folder or custom location
 - **Always on top** - Optional pin to keep visible
+- **Safe output names** - Existing files are never silently overwritten
 
 ## Install
 
@@ -34,7 +36,18 @@ python main.py
 1. Drop an image (or click to browse)
 2. Pick resize mode (fit/crop/squish)
 3. Select sizes to include
-4. ICO appears next to original (or in custom folder)
+4. Choose BMP, mixed, or PNG frames
+5. ICO appears next to original (or in custom folder)
+
+### Frame Formats
+
+| Format | Behavior |
+|--------|----------|
+| **BMP** | Maximum Windows Explorer compatibility (default) |
+| **Mixed** | BMP at 16/32/48 and PNG above 48 pixels |
+| **PNG** | Smaller files on modern Windows |
+
+If the intended output name already exists, IconForge adds `(1)`, `(2)`, and so on.
 
 ### Resize Modes
 
@@ -51,11 +64,12 @@ Settings saved to `~/.iconforge/config.json`:
 - Selected sizes
 - Resize mode
 - Always on top
+- ICO frame format
 
 ## Build
 
 ```bash
-pyinstaller --onefile --noconsole --name IconForge main.py
+pyinstaller --noconfirm IconForge.spec
 ```
 
 ## License
