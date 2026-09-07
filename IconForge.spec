@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('iconforge.ico', '.')],
     hiddenimports=['customtkinter', 'tkinterdnd2'],
     hookspath=[],
     hooksconfig={},

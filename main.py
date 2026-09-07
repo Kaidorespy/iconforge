@@ -171,6 +171,7 @@ class IconForge(tkdnd.Tk):
         self.converting = False
         self.conversion_results = queue.Queue()
         self.title("IconForge")
+        self.iconbitmap(default=str(Path(__file__).resolve().with_name('iconforge.ico')))
         self.geometry("440x475")
         self.minsize(420, 450)
         self.configure(bg='#1a1a2e')
