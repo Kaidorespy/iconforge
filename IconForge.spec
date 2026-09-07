@@ -2,10 +2,10 @@
 
 
 a = Analysis(
-    ['main.py'],
+    ['portal.py'],
     pathex=[],
     binaries=[],
-    datas=[('iconforge.ico', '.')],
+    datas=[('iconforge.ico', '.'), ('vendor', 'vendor')],
     hiddenimports=['customtkinter', 'tkinterdnd2'],
     hookspath=[],
     hooksconfig={},

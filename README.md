@@ -22,22 +22,45 @@ Drag an image, get an ICO. That's it.
 ## Install
 
 ```bash
-pip install pillow customtkinter tkinterdnd2
+pip install -r requirements.txt
 ```
 
 ## Run
 
 ```bash
-python main.py
+python portal.py
 ```
 
 ## Usage
+
+### Folder icons
+
+Drop a single image onto the app to hold it, then drop one or more folders to
+apply that icon. Drop another image to replace the held image immediately.
+The held image stays available for the session, even if its source is moved.
+Only the dropped folders change; their subfolders are not processed.
+
+The animated portal is the default packaged interface. It shows the held
+image and provides a folder picker and **Save ICO** button. Its animation is
+bundled locally and works offline. Windows requires Microsoft Edge WebView2 Runtime.
+Multiple images dropped
+together still batch-convert to ICO; in the standard app, clicking to browse
+also retains the normal image conversion workflow (`python main.py`).
+
+Folder customization uses a hidden ICO inside each target folder and updates
+only the icon entries in `desktop.ini`. Existing folder metadata is retained.
+Older generated icons are retained so no existing icon file is overwritten.
+
+### Convert images
 
 1. Drop an image (or click to browse)
 2. Pick resize mode (fit/crop/squish)
 3. Select sizes to include
 4. Choose BMP, mixed, or PNG frames
 5. ICO appears next to original (or in custom folder)
+
+In the portal, drop one image and choose **Save ICO** to select its destination.
+Drop multiple images together for automatic batch conversion.
 
 ### Frame Formats
 

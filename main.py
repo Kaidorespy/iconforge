@@ -170,6 +170,8 @@ class IconForge(tkdnd.Tk):
         self.last_output_dir = None
         self.converting = False
         self.conversion_results = queue.Queue()
+        from folder_icons import HeldIcon
+        self.held_icon = HeldIcon()
         self.title("IconForge")
         self.iconbitmap(default=str(Path(__file__).resolve().with_name('iconforge.ico')))
         self.geometry("440x475")
@@ -312,7 +314,28 @@ class IconForge(tkdnd.Tk):
     def _on_drop(self, event):
         files = [path for path in self.tk.splitlist(event.data) if path.strip()]
         if files:
-            self._convert_batch(files)
+            folders = [path for path in files if Path(path).is_dir()]
+            images = [path for path in files if Path(path).is_file() and Path(path).suffix.lower() in VALID_EXTENSIONS]
+            try:
+                if len(images) == 1:
+                    self.held_icon.hold(images[0], mode=self.mode_var.get())
+                    self.drop_label.configure(text=f'Holding: {Path(images[0]).name}\nDrop folders to apply this icon\nDrop another image to replace it')
+                elif folders and len(images) > 1:
+                    raise ValueError('Drop one image to choose the folder icon')
+                if folders:
+                    successes, errors = [], []
+                    for folder in folders:
+                        try:
+                            successes.append(self.held_icon.apply(folder))
+                        except Exception as error:
+                            errors.append(f'{Path(folder).name}: {error}')
+                    self.status.configure(text=f'Updated {len(successes)} folder(s)' + ('; ' + '; '.join(errors) if errors else ''), text_color='#fbbf24' if errors else '#4ade80')
+                elif len(images) == 1:
+                    self.status.configure(text='Icon held — drop a folder', text_color='#00d9ff')
+                else:
+                    self._convert_batch(files)
+            except Exception as error:
+                self.status.configure(text=str(error), text_color='#fbbf24')
 
     def _convert_batch(self, filepaths):
         if self.converting:

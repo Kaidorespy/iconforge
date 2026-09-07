@@ -1,0 +1,4 @@
+customtkinter
+tkinterdnd2
+pillow
+pywebview==6.1

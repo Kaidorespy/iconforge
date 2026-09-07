@@ -15,7 +15,9 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install customtkinter tkinterdnd2 pillow pyinstaller
+      - run: pip install -r requirements.txt pyinstaller
+
+      - run: python -m unittest -q
 
       - run: pyinstaller --noconfirm IconForge.spec
 

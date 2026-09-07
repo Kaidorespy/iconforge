@@ -5,15 +5,51 @@ import os
 import threading
 from pathlib import Path
 import webview
+import base64
+from webview.dom import DOMEventHandler
+from folder_icons import HeldIcon
 
-from main import convert_image, load_config, save_config, VALID_EXTENSIONS, ALL_SIZES
+from main import convert_image, load_config, save_config, VALID_EXTENSIONS, ALL_SIZES, build_ico, make_square
 
 
 class IconForgeAPI:
     def __init__(self):
         self.settings = load_config()
-        self.window = None
+        self._window = None
         self.converting = False
+        self._held = HeldIcon()
+        self._drop_lock = threading.Lock()
+
+    def handle_drop(self, filepaths):
+        with self._drop_lock:
+            paths = [Path(p) for p in filepaths if p]
+            images = [p for p in paths if p.is_file() and p.suffix.lower() in VALID_EXTENSIONS]
+            folders = [p for p in paths if p.is_dir()]
+            try:
+                if len(images) > 1 and not folders:
+                    self._convert_files([str(p) for p in images])
+                    return
+                if len(images) > 1:
+                    raise ValueError('Drop one image to choose the folder icon')
+                if images:
+                    self._held.hold(images[0], mode=self.settings.get('resize_mode', 'fit'))
+                    preview = 'data:image/png;base64,' + base64.b64encode(self._held.preview).decode('ascii')
+                    self._window.evaluate_js(f'window.holdIcon({json.dumps(self._held.name)}, {json.dumps(preview)})')
+                successes, failures = [], []
+                for folder in folders:
+                    try:
+                        successes.append(self._held.apply(folder))
+                    except Exception as error:
+                        failures.append(f'{folder.name}: {error}')
+                if folders:
+                    message = f'Updated {len(successes)} folder(s)'
+                    if failures:
+                        message += ' — ' + '; '.join(failures)
+                    self._window.evaluate_js(f'window.folderStatus({json.dumps(message)})')
+                elif not images:
+                    raise ValueError('Drop an image or a folder')
+            except Exception as error:
+                self._window.evaluate_js(f'window.folderStatus({json.dumps(str(error))})')
 
     def get_settings(self):
         return self.settings
@@ -23,7 +59,7 @@ class IconForgeAPI:
         save_config(self.settings)
 
     def pick_output_dir(self):
-        result = self.window.create_file_dialog(
+        result = self._window.create_file_dialog(
             webview.FOLDER_DIALOG,
             directory=self.settings.get('output_dir') or str(Path.home())
         )
@@ -34,53 +70,52 @@ class IconForgeAPI:
         return None
 
     def browse_files(self):
-        result = self.window.create_file_dialog(
+        result = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
             allow_multiple=True,
             file_types=('Image Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tiff;*.tif;*.tga;*.ico)', 'All Files (*.*)')
         )
         if result:
-            self._convert_files(list(result))
+            self.handle_drop(list(result))
             return True
         return False
 
     def convert_files(self, filepaths):
-        valid = [p for p in filepaths if p and Path(p).suffix.lower() in VALID_EXTENSIONS]
-        if valid:
-            self._convert_files(valid)
+        self.handle_drop(filepaths)
 
-    def convert_from_data(self, files_data):
-        """Handle files sent as base64 from JS when paths aren't available."""
-        import base64
-        import tempfile
+    def browse_folder(self):
+        result = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        if result:
+            self.handle_drop(list(result))
 
-        if self.converting or not files_data:
+    def export_held(self):
+        if self._held.image is None:
+            self._window.evaluate_js('window.folderStatus("Drop an image first")')
             return
-
-        temp_paths = []
-        for item in files_data:
-            name = item.get('name', 'image.png')
-            data = item.get('data', '')
-            if ',' in data:
-                data = data.split(',', 1)[1]
-            try:
-                raw = base64.b64decode(data)
-                suffix = Path(name).suffix or '.png'
-                with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
-                    f.write(raw)
-                    temp_paths.append(f.name)
-            except Exception:
-                pass
-
-        if temp_paths:
-            self._convert_files(temp_paths)
+        image = self._held.image.copy()
+        settings = dict(self.settings)
+        result = self._window.create_file_dialog(
+            webview.SAVE_DIALOG,
+            directory=settings.get('output_dir') or str(Path.home()),
+            save_filename=Path(self._held.name).stem + '.ico',
+            file_types=('Icon (*.ico)',))
+        if not result:
+            return
+        path = Path(result if isinstance(result, str) else result[0]).with_suffix('.ico')
+        try:
+            frames = [(size, make_square(image, size, settings.get('resize_mode', 'fit')))
+                      for size in sorted(settings.get('sizes', [256]), reverse=True)]
+            path.write_bytes(build_ico(frames, settings.get('frame_format', 'bmp')))
+            self._window.evaluate_js(f'window.conversionComplete({json.dumps({"successes": [str(path)], "failures": []})})')
+        except Exception as error:
+            self._window.evaluate_js(f'window.folderStatus({json.dumps(str(error))})')
 
     def _convert_files(self, filepaths):
         if self.converting or not filepaths:
             return
 
         self.converting = True
-        self.window.evaluate_js(f'window.startConversion({len(filepaths)})')
+        self._window.evaluate_js(f'window.startConversion({len(filepaths)})')
 
         def do_conversion():
             successes, failures = [], []
@@ -99,7 +134,7 @@ class IconForgeAPI:
 
             self.converting = False
             result = {'successes': successes, 'failures': failures}
-            self.window.evaluate_js(f'window.conversionComplete({json.dumps(result)})')
+            self._window.evaluate_js(f'window.conversionComplete({json.dumps(result)})')
 
         threading.Thread(target=do_conversion, daemon=True).start()
 
@@ -115,7 +150,7 @@ class IconForgeAPI:
         return ALL_SIZES
 
 
-HTML = '''
+HTML = r'''
 <!DOCTYPE html>
 <html>
 <head>
@@ -197,7 +232,7 @@ html, body {
   <div class="header">
     <div>
       <div class="title">IconForge</div>
-      <div class="subtitle">drop image → get .ico</div>
+      <div class="subtitle">hold an image, stamp folders, save icons</div>
     </div>
     <div class="controls">
       <button class="btn small active" id="animBtn">on</button>
@@ -206,13 +241,17 @@ html, body {
     </div>
   </div>
   <div class="drop-zone" id="dropZone">
+    <img id="heldPreview" alt="Held icon" style="display:none;width:96px;height:96px;object-fit:contain;margin-bottom:12px">
     <div class="drop-text">
-      <strong>Drop images here</strong><br>
-      or click to browse
+      <strong id="heldName">Drop an image to hold it</strong><br>
+      Then drop folders to give them that icon<br>
+      Drop a new image to replace it · click to browse
     </div>
     <div class="status" id="status"></div>
   </div>
   <div class="settings">
+    <button class="btn" id="exportBtn">Save ICO</button>
+    <button class="btn" id="folderBtn">Choose folder</button>
     <div class="setting-group">
       <span class="setting-label">Resize</span>
       <span class="setting-value" data-mode="fit">Fit</span>
@@ -246,6 +285,21 @@ const outputBtn = document.getElementById('outputBtn');
 const revealBtn = document.getElementById('revealBtn');
 const animBtn = document.getElementById('animBtn');
 const sizesEl = document.getElementById('sizes');
+
+window.holdIcon = function(name, preview) {
+  const image = document.getElementById('heldPreview');
+  image.src = preview;
+  image.style.display = 'block';
+  document.getElementById('heldName').textContent = name;
+  window.folderStatus('Icon held — drop a folder');
+};
+window.folderStatus = function(message) {
+  statusEl.textContent = message;
+  statusEl.className = 'status';
+  window.portalState('idle');
+};
+document.getElementById('folderBtn').addEventListener('click', () => pywebview.api.browse_folder());
+document.getElementById('exportBtn').addEventListener('click', () => pywebview.api.export_held());
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
@@ -544,26 +598,7 @@ document.addEventListener('dragover', (e) => { e.preventDefault(); });
 document.addEventListener('dragleave', (e) => {
   if (!e.relatedTarget || e.relatedTarget === document.documentElement) window.portalState('idle');
 });
-document.addEventListener('drop', async (e) => {
-  e.preventDefault();
-  const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
-  if (files.length === 0) {
-    window.portalState('idle');
-    return;
-  }
-
-  const filesData = [];
-  for (const file of files) {
-    const data = await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.readAsDataURL(file);
-    });
-    filesData.push({ name: file.name, data });
-  }
-
-  await pywebview.api.convert_from_data(filesData);
-});
+// Native DOM drop handler supplies full image and directory paths.
 
 window.addEventListener('pywebviewready', init);
 </script>
@@ -572,19 +607,32 @@ window.addEventListener('pywebviewready', init);
 '''
 
 
+def portal_html():
+    script = (Path(__file__).resolve().parent / "vendor" / "three.min.js").read_text(encoding="utf-8")
+    return HTML.replace('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>', "<script>" + script + "</script>")
+
+
+def bind_drop(window, api):
+    def on_drop(event):
+        paths = [item.get('pywebviewFullPath') for item in event.get('dataTransfer', {}).get('files', [])]
+        api.handle_drop(paths)
+    window.dom.document.events.drop += DOMEventHandler(on_drop, prevent_default=True, stop_propagation=True)
+
+
 def main():
     api = IconForgeAPI()
     window = webview.create_window(
         'IconForge',
-        html=HTML,
+        html=portal_html(),
         width=480,
         height=520,
         min_size=(400, 450),
         background_color='#0a0a14',
         js_api=api
     )
-    api.window = window
-    webview.start()
+    api._window = window
+    window.events.loaded += lambda: bind_drop(window, api)
+    webview.start(gui='edgechromium')
 
 
 if __name__ == '__main__':
